@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AI 量化大亨</title>
+    <style>
+        /* --- 赛博朋克交易风格 --- */
+        body {
+            background-color: #0d1117;
+            color: #c9d1d9;
+            font-family: 'Courier New', Courier, monospace;
+            margin: 0;
+            padding: 20px;
+            overflow: hidden;
+            user-select: none; /* 禁止选中文本，方便狂点 */
+            -webkit-user-select: none;
+        }
+
+        /* 顶部面板 */
+        #dashboard {
+            display: flex;
+            justify-content: space-between;
+            border-bottom: 2px solid #30363d;
+            padding-bottom: 15px;
+            margin-bottom: 20px;
+        }
+
+        .stat-box {
+            text-align: center;
+        }
+
+        .label { font-size: 12px; color: #8b949e; }
+        .value { font-size: 24px; font-weight: bold; color: #58a6ff; }
+        #money-val { color: #2ea043; text-shadow: 0 0 10px rgba(46, 160, 67, 0.4); }
+
+        /* 中间点击区 */
+        #main-area {
+            height: 40vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            position: relative;
+        }
+
+        /* 交易按钮 */
+        #trade-btn {
+            width: 200px;
+            height: 200px;
+            border-radius: 50%;
+            background: radial-gradient(circle, #1f6feb 0%, #0d1117 80%);
+            border: 4px solid #1f6feb;
+            box-shadow: 0 0 30px rgba(31, 111, 235, 0.3);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            transition: transform 0.1s;
+            position: relative;
+            z-index: 10;
+        }
+
+        #trade-btn:active { transform: scale(0.95); background: radial-gradient(circle, #388bfd 0%, #0d1117 80%); }
+        #trade-btn h2 { margin: 0; font-size: 2rem; color: #fff; pointer-events: none; }
+        #trade-btn p { margin: 0; font-size: 0.8rem; color: #8b949e; pointer-events: none; }
+
+        /* 浮动数字特效 */
+        .floating-text {
+            position: absolute;
+            color: #2ea043;
+            font-weight: bold;
+            font-size: 20px;
+            pointer-events: none;
+            animation: floatUp 1s ease-out forwards;
+        }
+
+        @keyframes floatUp {
+            0% { opacity: 1; transform: translateY(0) scale(1); }
+            100% { opacity: 0; transform: translateY(-100px) scale(1.5); }
+        }
+
+        /* 底部升级面板 */
+        #upgrades {
+            height: 35vh;
+            overflow-y: auto;
+            border-top: 2px solid #30363d;
+            padding-top: 10px;
+        }
+
+        .upgrade-item {
+            background: #161b22;
+            border: 1px solid #30363d;
+            margin-bottom: 10px;
+            padding: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-radius: 6px;
+            transition: background 0.2s;
+        }
+        
+        .upgrade-item:active { background: #21262d; }
+
+        .item-info h3 { margin: 0 0 5px 0; font-size: 16px; color: #e6edf3; }
+        .item-info p { margin: 0; font-size: 12px; color: #8b949e; }
+        
+        .buy-btn {
+            background: #238636;
+            color: #fff;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-family: inherit;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        
+        .buy-btn:disabled {
+            background: #30363d;
+            color: #8b949e;
+            cursor: not-allowed;
+        }
+
+        /* 消息日志 */
+        #log {
+            position: fixed;
+            top: 60px;
+            left: 20px;
+            right: 20px;
+            text-align: center;
+            font-size: 12px;
+            color: #f0883e;
+            pointer-events: none;
+            height: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="log">系统就绪，等待交易指令...</div>
+
+    <div id="dashboard">
+        <div class="stat-box">
+            <div class="label">资金 (AUM)</div>
+            <div class="value">$<span id="money-val">0</span></div>
+        </div>
+        <div class="stat-box">
+            <div class="label">每秒收益 (Alpha)</div>
+            <div class="value">+$<span id="mps-val">0</span>/s</div>
+        </div>
+    </div>
+
+    <div id="main-area">
+        <div id="trade-btn">
+            <h2>EXECUTE</h2>
+            <p>点击手动交易</p>
+        </div>
+    </div>
+
+    <div id="upgrades">
+        </div>
+
+<script>
+    // --- 游戏核心数据 ---
+    const GAME = {
+        money: 0,
+        totalClicks: 0,
+        clickPower: 1,      // 每次点击赚多少
+        autoIncome: 0,      // 每秒自动赚多少
+        lastSave: Date.now()
+    };
+
+    // --- 升级列表配置 ---
+    const UPGRADES = [
+        {
+            id: 'monitor',
+            name: '双屏显示器',
+            desc: '提高手动下单效率 (点击 +$1)',
+            baseCost: 15,
+            count: 0,
+            type: 'click', // 增强点击
+            power: 1
+        },
+        {
+            id: 'python_script',
+            name: '简单 Python 脚本',
+            desc: '自动化一些小单子 (自动 +$2/s)',
+            baseCost: 100,
+            count: 0,
+            type: 'auto', // 增强自动
+            power: 2
+        },
+        {
+            id: 'gpu',
+            name: 'NVIDIA H100 GPU',
+            desc: '训练更快的模型 (自动 +$15/s)',
+            baseCost: 1100,
+            count: 0,
+            type: 'auto',
+            power: 15
+        },
+        {
+            id: 'bloomberg',
+            name: '彭博终端机',
+            desc: '获得一手内幕消息 (点击 +$50)',
+            baseCost: 5000,
+            count: 0,
+            type: 'click',
+            power: 50
+        },
+        {
+            id: 'ai_agent',
+            name: '私有 AI 智能体',
+            desc: '也就是我，帮你自动赚钱 (自动 +$150/s)',
+            baseCost: 12000,
+            count: 0,
+            type: 'auto',
+            power: 150
+        },
+        {
+            id: 'quant_fund',
+            name: '成立量化基金',
+            desc: '用别人的钱赚钱 (自动 +$1000/s)',
+            baseCost: 100000,
+            count: 0,
+            type: 'auto',
+            power: 1000
+        }
+    ];
+
+    // --- DOM 元素 ---
+    const elMoney = document.getElementById('money-val');
+    const elMps = document.getElementById('mps-val');
+    const elBtn = document.getElementById('trade-btn');
+    const elUpgrades = document.getElementById('upgrades');
+    const elLog = document.getElementById('log');
+
+    // --- 初始化 ---
+    function init() {
+        renderUpgrades();
+        updateUI();
+        
+        // 游戏循环：每秒加钱
+        setInterval(() => {
+            if (GAME.autoIncome > 0) {
+                addMoney(GAME.autoIncome, false);
+            }
+        }, 1000);
+
+        // 刷新按钮状态循环
+        setInterval(updateButtons, 200);
+    }
+
+    // --- 核心逻辑 ---
+    function addMoney(amount, isClick, event) {
+        GAME.money += amount;
+        if (isClick) {
+            GAME.totalClicks++;
+            showFloatText(amount, event);
+            // 简单的点击反馈震动
+            if(navigator.vibrate) navigator.vibrate(5);
+        }
+        updateUI();
+    }
+
+    function buyUpgrade(index) {
+        const item = UPGRADES[index];
+        const cost = Math.floor(item.baseCost * Math.pow(1.15, item.count));
+        
+        if (GAME.money >= cost) {
+            GAME.money -= cost;
+            item.count++;
+            
+            if (item.type === 'click') {
+                GAME.clickPower += item.power;
+                log(`升级成功：你的点击价值提升了！`);
+            } else {
+                GAME.autoIncome += item.power;
+                log(`部署成功：系统自动收益提升！`);
+            }
+            
+            // 重新渲染该按钮价格
+            document.getElementById(`cost-${index}`).innerText = Math.floor(item.baseCost * Math.pow(1.15, item.count));
+            document.getElementById(`count-${index}`).innerText = item.count;
+            updateUI();
+        }
+    }
+
+    // --- 视觉特效 ---
+    function showFloatText(amount, e) {
+        const el = document.createElement('div');
+        el.className = 'floating-text';
+        el.innerText = '+$' + amount;
+        
+        // 随机偏移一点位置
+        const x = e.clientX + (Math.random() * 40 - 20);
+        const y = e.clientY - 20;
+        
+        el.style.left = x + 'px';
+        el.style.top = y + 'px';
+        
+        document.body.appendChild(el);
+        
+        // 动画结束后删除
+        setTimeout(() => {
+            el.remove();
+        }, 1000);
+    }
+
+    function log(msg) {
+        elLog.innerText = msg;
+        elLog.style.opacity = 1;
+        setTimeout(() => { elLog.style.opacity = 0.7; }, 2000);
+    }
+
+    // --- 界面更新 ---
+    function updateUI() {
+        elMoney.innerText = GAME.money.toLocaleString();
+        elMps.innerText = GAME.autoIncome.toLocaleString();
+    }
+
+    function updateButtons() {
+        UPGRADES.forEach((item, index) => {
+            const cost = Math.floor(item.baseCost * Math.pow(1.15, item.count));
+            const btn = document.getElementById(`btn-${index}`);
+            if (btn) {
+                if (GAME.money >= cost) {
+                    btn.disabled = false;
+                    btn.style.opacity = 1;
+                } else {
+                    btn.disabled = true;
+                    btn.style.opacity = 0.5;
+                }
+            }
+        });
+    }
+
+    function renderUpgrades() {
+        elUpgrades.innerHTML = '';
+        UPGRADES.forEach((item, index) => {
+            const cost = item.baseCost; // 初始价格
+            const div = document.createElement('div');
+            div.className = 'upgrade-item';
+            div.innerHTML = `
+                <div class="item-info">
+                    <h3>${item.name} <span style="font-size:10px;color:#58a6ff">Lv.<span id="count-${index}">0</span></span></h3>
+                    <p>${item.desc}</p>
+                </div>
+                <button id="btn-${index}" class="buy-btn" onclick="buyUpgrade(${index})">
+                    $ <span id="cost-${index}">${cost}</span>
+                </button>
+            `;
+            elUpgrades.appendChild(div);
+        });
+    }
+
+    // --- 交互绑定 ---
+    elBtn.addEventListener('mousedown', (e) => {
+        addMoney(GAME.clickPower, true, e);
+        elBtn.style.transform = 'scale(0.95)';
+    });
+    
+    elBtn.addEventListener('mouseup', () => {
+        elBtn.style.transform = 'scale(1)';
+    });
+
+    // 触摸屏适配
+    elBtn.addEventListener('touchstart', (e) => {
+        e.preventDefault(); // 防止双击缩放
+        addMoney(GAME.clickPower, true, e.touches[0]);
+        elBtn.style.transform = 'scale(0.95)';
+    });
+    elBtn.addEventListener('touchend', () => {
+        elBtn.style.transform = 'scale(1)';
+    });
+
+    // 启动
+    init();
+</script>
+</body>
+</html>
